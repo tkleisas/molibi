@@ -45,6 +45,29 @@ jobs:
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - name: Build Cohere JNI for Android
         run: bash speech/stt/scripts/build-native.sh android arm64-v8a
+      - name: Configure release signing key
+        env:
+          KEY_B64: ${{ secrets.MOLIBI_KEYSTORE_BASE64 }}
+          KEY_PASS: ${{ secrets.MOLIBI_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MOLIBI_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MOLIBI_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            mkdir -p ~/.molibi
+            chmod 700 ~/.molibi
+            printf '%s' "$KEY_B64" | base64 -d > ~/.molibi/release.keystore
+            chmod 600 ~/.molibi/release.keystore
+            {
+              echo "storeFile=$HOME/.molibi/release.keystore"
+              echo "storePassword=$KEY_PASS"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+            } > ~/.molibi/keystore.properties
+            chmod 600 ~/.molibi/keystore.properties
+            echo "Using release keystore from repository secrets."
+          else
+            echo "::warning::MOLIBI_KEYSTORE_BASE64 secret is not set; falling back to a debug keystore."
+          fi
       - name: Ensure debug signing keystore (fallback when no release secrets are configured)
         run: |
           mkdir -p ~/.android
@@ -54,11 +77,6 @@ jobs:
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
       - name: Build release APK
-        env:
-          MOLIBI_KEYSTORE: ${{ secrets.MOLIBI_KEYSTORE }}
-          MOLIBI_KEYSTORE_PASSWORD: ${{ secrets.MOLIBI_KEYSTORE_PASSWORD }}
-          MOLIBI_KEY_ALIAS: ${{ secrets.MOLIBI_KEY_ALIAS }}
-          MOLIBI_KEY_PASSWORD: ${{ secrets.MOLIBI_KEY_PASSWORD }}
         run: ./gradlew :composeApp:assembleRelease -PappVersion=$APP_VERSION --console=plain
       - name: Collect APK
         run: |

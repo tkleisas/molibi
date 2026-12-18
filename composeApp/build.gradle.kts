@@ -1,6 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.io.File
+import java.util.Properties
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
@@ -94,7 +95,11 @@ android {
         applicationId = "gr.molibi.editor"
         minSdk = 29
         targetSdk = 36
-        versionCode = 10
+        versionCode = numericVersion.split(".").let { parts ->
+            (parts.getOrNull(0)?.toIntOrNull() ?: 0) * 10000 +
+                (parts.getOrNull(1)?.toIntOrNull() ?: 1) * 100 +
+                (parts.getOrNull(2)?.toIntOrNull() ?: 0)
+        }
         versionName = appVersion.removePrefix("v")
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -108,12 +113,20 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystore = System.getenv("MOLIBI_KEYSTORE")
-            if (!keystore.isNullOrBlank() && File(keystore).isFile) {
-                storeFile = File(keystore)
-                storePassword = System.getenv("MOLIBI_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("MOLIBI_KEY_ALIAS")
-                keyPassword = System.getenv("MOLIBI_KEY_PASSWORD")
+            // Release signing key: environment variables (CI) take precedence,
+            // then ~/.molibi/keystore.properties, then the debug keystore fallback.
+            val props = Properties()
+            val propsFile = File(System.getProperty("user.home"), ".molibi/keystore.properties")
+            if (propsFile.isFile) propsFile.inputStream().use { props.load(it) }
+            fun value(envName: String, propName: String): String? =
+                System.getenv(envName)?.takeIf { it.isNotBlank() }
+                    ?: props.getProperty(propName)?.takeIf { it.isNotBlank() }
+            val keystorePath = value("MOLIBI_KEYSTORE", "storeFile")
+            if (keystorePath != null && File(keystorePath).isFile) {
+                storeFile = File(keystorePath)
+                storePassword = value("MOLIBI_KEYSTORE_PASSWORD", "storePassword")
+                keyAlias = value("MOLIBI_KEY_ALIAS", "keyAlias")
+                keyPassword = value("MOLIBI_KEY_PASSWORD", "keyPassword")
             } else {
                 val debugKeystore = File(System.getProperty("user.home"), ".android/debug.keystore")
                 if (debugKeystore.isFile) {

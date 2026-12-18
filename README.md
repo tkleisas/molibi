@@ -138,11 +138,16 @@ MOLIBI_TTS_DIR=/home/tkleisas/Projects/LocalSpeechRecognition/models/tts/superto
 - **CI** (`.github/workflows/ci.yml`): core tests + desktop compile on every push/PR.
 - **Release** (`.github/workflows/release.yml`): on a `v*` tag (or manual dispatch)
   builds in parallel:
-  - Android release APK (arm64-v8a, web-free, signed with a release keystore from
-    repository secrets or the debug keystore fallback),
+  - Android release APK (arm64-v8a, signed with the release key from
+    `~/.molibi/release.keystore` / repository secrets, or the debug keystore fallback),
   - Linux `.deb` + portable app-image `.tar.gz`,
   - Windows portable `.zip` + best-effort `.msi`,
   - publishes all artifacts on the GitHub Release with generated notes.
+- **Android signing key:** the release keystore lives in `~/.molibi/release.keystore`
+  with credentials in `~/.molibi/keystore.properties` (both `chmod 600`; gitignored).
+  Local release builds pick it up automatically. For CI, the same keystore and
+  credentials are stored as repository secrets (`MOLIBI_KEYSTORE_BASE64`,
+  `MOLIBI_KEYSTORE_PASSWORD`, `MOLIBI_KEY_ALIAS`, `MOLIBI_KEY_PASSWORD`).
 - Version and short commit hash are embedded at build time from the nearest git tag
   (`-PappVersion=vX.Y.Z` override supported). Tag a release with:
 
