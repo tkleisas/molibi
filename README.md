@@ -104,9 +104,10 @@ bridge is unavailable.
 
 Models are large and are **not** committed. Put them in:
 
-- **Android:** app storage (`files/models/`), pushed with
-  `adb push` + `run-as` (debug builds), or the device's
-  `Documents/Molibi/models/` folder. Android reads the int8 Supertonic export.
+- **Android:** app storage (`files/models/` for debug builds via `run-as`, or
+  `/sdcard/Android/data/gr.molibi.editor/files/models/` for release builds with
+  `adb push` followed by `adb shell chmod -R 777 /sdcard/Android/data/gr.molibi.editor/files/models`),
+  or the device's `Documents/Molibi/models/` folder. Android reads the int8 Supertonic export.
 - **Desktop:** `resources/common/models/` (bundled app resources),
   `~/.config/Molibi/models/`, or `../editor/data/models` (development checkout).
 - **Overrides:** `MOLIBI_STT_MODEL=/path/cohere-nano-Q8_0.gguf`,
