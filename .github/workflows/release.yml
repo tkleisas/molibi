@@ -1,0 +1,138 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew
+      - run: ./gradlew :core:desktopTest --console=plain
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK/NDK packages
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Build Cohere JNI for Android
+        run: bash speech/stt/scripts/build-native.sh android arm64-v8a
+      - name: Ensure debug signing keystore (fallback when no release secrets are configured)
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+      - name: Build release APK
+        env:
+          MOLIBI_KEYSTORE: ${{ secrets.MOLIBI_KEYSTORE }}
+          MOLIBI_KEYSTORE_PASSWORD: ${{ secrets.MOLIBI_KEYSTORE_PASSWORD }}
+          MOLIBI_KEY_ALIAS: ${{ secrets.MOLIBI_KEY_ALIAS }}
+          MOLIBI_KEY_PASSWORD: ${{ secrets.MOLIBI_KEY_PASSWORD }}
+        run: ./gradlew :composeApp:assembleRelease -PappVersion=$APP_VERSION --console=plain
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          cp composeApp/build/outputs/apk/release/composeApp-release.apk "dist/molibi-${APP_VERSION}-android-arm64.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*.apk
+
+  linux:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y fakeroot dpkg-dev
+      - name: Build Cohere JNI for Linux
+        run: bash speech/stt/scripts/build-native.sh desktop
+      - name: Build desktop packages
+        run: ./gradlew :composeApp:packageDeb :composeApp:createDistributable -PappVersion=$APP_VERSION --console=plain
+      - name: Collect Linux artifacts
+        run: |
+          mkdir -p dist
+          cp composeApp/build/compose/binaries/main/deb/*.deb "dist/molibi-${APP_VERSION}-linux-amd64.deb"
+          tar -C composeApp/build/compose/binaries/main/app -czf "dist/molibi-${APP_VERSION}-linux-x64.tar.gz" Molibi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build Windows app image
+        shell: bash
+        run: ./gradlew :composeApp:createDistributable -PappVersion=$APP_VERSION --console=plain
+      - name: Build MSI (best effort)
+        shell: bash
+        continue-on-error: true
+        run: ./gradlew :composeApp:packageMsi -PappVersion=$APP_VERSION --console=plain
+      - name: Collect Windows artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path composeApp/build/compose/binaries/main/app/Molibi `
+            -DestinationPath "dist/molibi-$env:APP_VERSION-windows-x64.zip" -Force
+          $msi = Get-ChildItem -Path composeApp/build/compose/binaries/main/msi -Filter *.msi -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($msi) { Copy-Item $msi.FullName "dist/molibi-$env:APP_VERSION-windows-x64.msi" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [android, linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: List release artifacts
+        run: ls -la dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*
